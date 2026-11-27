@@ -15,11 +15,12 @@ import {
   calcularTamanhoFonteSkuMm,
   gerarBarcodeSvg,
   imprimirEtiquetaItem,
-  lerFonteSkuPreferidaMm,
   mmParaPt,
   normalizarFonteSkuMm,
-  salvarFonteSkuPreferidaMm,
 } from "../../utils/etiquetaItem";
+import { configuracaoAppService } from "../../services/configuracao-app";
+
+const ATRASO_SALVAR_FONTE_MS = 500;
 
 interface EtiquetaItemModalProps {
   open: boolean;
@@ -29,12 +30,49 @@ interface EtiquetaItemModalProps {
 
 export function EtiquetaItemModal({ open, onClose, sku }: EtiquetaItemModalProps) {
   const [barcodeSvg, setBarcodeSvg] = useState("");
-  const [fonteTetoMm, setFonteTetoMm] = useState(lerFonteSkuPreferidaMm);
+  const [fonteTetoMm, setFonteTetoMm] = useState(ETIQUETA_SKU_FONTE_PADRAO_MM);
+  const [carregandoFonte, setCarregandoFonte] = useState(false);
+  const [fontePendente, setFontePendente] = useState<number | null>(null);
+  const [erroFonte, setErroFonte] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelado = false;
+    setCarregandoFonte(true);
+    setErroFonte(null);
+    configuracaoAppService
+      .obterFonteSkuEtiquetaMm()
+      .then((valor) => {
+        if (cancelado) return;
+        setFonteTetoMm(normalizarFonteSkuMm(valor ?? ETIQUETA_SKU_FONTE_PADRAO_MM));
+      })
+      .catch(() => {
+        if (!cancelado) setErroFonte("Não foi possível carregar o tamanho salvo; usando o padrão.");
+      })
+      .finally(() => {
+        if (!cancelado) setCarregandoFonte(false);
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (fontePendente === null) return;
+    const timer = window.setTimeout(() => {
+      configuracaoAppService
+        .salvarFonteSkuEtiquetaMm(fontePendente)
+        .then(() => setErroFonte(null))
+        .catch(() => setErroFonte("Não foi possível salvar o tamanho no sistema."))
+        .finally(() => setFontePendente((atual) => (atual === fontePendente ? null : atual)));
+    }, ATRASO_SALVAR_FONTE_MS);
+    return () => window.clearTimeout(timer);
+  }, [fontePendente]);
 
   const ajustarFonte = (valor: number) => {
     const normalizado = normalizarFonteSkuMm(valor);
     setFonteTetoMm(normalizado);
-    salvarFonteSkuPreferidaMm(normalizado);
+    setFontePendente(normalizado);
   };
 
   useEffect(() => {
@@ -73,7 +111,7 @@ export function EtiquetaItemModal({ open, onClose, sku }: EtiquetaItemModalProps
           <GhostButton onClick={onClose}>Cancelar</GhostButton>
           <PrimaryButton
             icon={<IconPrinter width={16} height={16} />}
-            disabled={!sku.trim() || !barcodeSvg}
+            disabled={!sku.trim() || !barcodeSvg || carregandoFonte}
             onClick={() => imprimirEtiquetaItem(sku.trim(), fonteTetoMm)}
           >
             Imprimir
@@ -100,7 +138,7 @@ export function EtiquetaItemModal({ open, onClose, sku }: EtiquetaItemModalProps
             <button
               type="button"
               onClick={() => ajustarFonte(fonteTetoMm - ETIQUETA_SKU_FONTE_PASSO_MM)}
-              disabled={fonteTetoMm <= ETIQUETA_SKU_FONTE_MIN_MM}
+              disabled={carregandoFonte || fonteTetoMm <= ETIQUETA_SKU_FONTE_MIN_MM}
               className="btn-secondary h-8 w-8 shrink-0 justify-center px-0 disabled:cursor-not-allowed disabled:opacity-50"
               aria-label="Diminuir fonte do SKU"
             >
@@ -113,13 +151,14 @@ export function EtiquetaItemModal({ open, onClose, sku }: EtiquetaItemModalProps
               max={ETIQUETA_SKU_FONTE_LIMITE_MM}
               step={ETIQUETA_SKU_FONTE_PASSO_MM}
               value={fonteTetoMm}
+              disabled={carregandoFonte}
               onChange={(e) => ajustarFonte(Number(e.target.value))}
               className="min-w-0 flex-1 accent-current"
             />
             <button
               type="button"
               onClick={() => ajustarFonte(fonteTetoMm + ETIQUETA_SKU_FONTE_PASSO_MM)}
-              disabled={fonteTetoMm >= ETIQUETA_SKU_FONTE_LIMITE_MM}
+              disabled={carregandoFonte || fonteTetoMm >= ETIQUETA_SKU_FONTE_LIMITE_MM}
               className="btn-secondary h-8 w-8 shrink-0 justify-center px-0 disabled:cursor-not-allowed disabled:opacity-50"
               aria-label="Aumentar fonte do SKU"
             >
@@ -127,12 +166,18 @@ export function EtiquetaItemModal({ open, onClose, sku }: EtiquetaItemModalProps
             </button>
           </div>
           <div className="flex items-start justify-between gap-3 text-xs text-ink-faint">
-            <span>
-              {fonteLimitadaPeloEspaco
-                ? `Este SKU só cabe com ${fonteAplicadaMm.toLocaleString("pt-BR")} mm; a fonte foi reduzida para não sair da etiqueta.`
-                : "O tamanho fica salvo neste navegador para as próximas impressões."}
+            <span className={erroFonte ? "text-red-600" : undefined}>
+              {erroFonte
+                ? erroFonte
+                : carregandoFonte
+                  ? "Carregando o tamanho salvo…"
+                  : fonteLimitadaPeloEspaco
+                    ? `Este SKU só cabe com ${fonteAplicadaMm.toLocaleString("pt-BR")} mm; a fonte foi reduzida para não sair da etiqueta.`
+                    : fontePendente !== null
+                      ? "Salvando…"
+                      : "O tamanho fica salvo no sistema e vale para todas as etiquetas e computadores."}
             </span>
-            {fonteTetoMm !== ETIQUETA_SKU_FONTE_PADRAO_MM ? (
+            {!carregandoFonte && fonteTetoMm !== ETIQUETA_SKU_FONTE_PADRAO_MM ? (
               <button
                 type="button"
                 onClick={() => ajustarFonte(ETIQUETA_SKU_FONTE_PADRAO_MM)}

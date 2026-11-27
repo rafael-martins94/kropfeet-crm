@@ -12,8 +12,6 @@ export const ETIQUETA_SKU_FONTE_MIN_MM = 4;
 export const ETIQUETA_SKU_FONTE_LIMITE_MM = 15;
 export const ETIQUETA_SKU_FONTE_PASSO_MM = 0.5;
 
-const CHAVE_FONTE_SKU = "kropfeet:etiqueta-fonte-sku-mm";
-
 export function normalizarFonteSkuMm(valor: number): number {
   if (!Number.isFinite(valor)) return ETIQUETA_SKU_FONTE_PADRAO_MM;
   const limitado = Math.min(
@@ -21,16 +19,6 @@ export function normalizarFonteSkuMm(valor: number): number {
     ETIQUETA_SKU_FONTE_LIMITE_MM,
   );
   return Math.round(limitado / ETIQUETA_SKU_FONTE_PASSO_MM) * ETIQUETA_SKU_FONTE_PASSO_MM;
-}
-
-export function lerFonteSkuPreferidaMm(): number {
-  if (typeof window === "undefined") return ETIQUETA_SKU_FONTE_PADRAO_MM;
-  const bruto = window.localStorage.getItem(CHAVE_FONTE_SKU);
-  return bruto === null ? ETIQUETA_SKU_FONTE_PADRAO_MM : normalizarFonteSkuMm(Number(bruto));
-}
-
-export function salvarFonteSkuPreferidaMm(valor: number): void {
-  window.localStorage.setItem(CHAVE_FONTE_SKU, String(normalizarFonteSkuMm(valor)));
 }
 
 export function mmParaPt(mm: number): number {
