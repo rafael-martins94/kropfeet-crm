@@ -6,8 +6,36 @@ export const ETIQUETA_ALTURA_MM = 29;
 export const ETIQUETA_PADDING_MM = 1.5;
 export const ETIQUETA_GAP_MM = 1;
 export const ETIQUETA_BARCODE_ALTURA_MM = 17;
-/** Teto da fonte do SKU (~28pt): SKUs de 3–4 dígitos saem neste tamanho. */
-export const ETIQUETA_SKU_FONTE_MAX_MM = 10;
+/** Teto padrão da fonte do SKU (~28pt): SKUs de 3–4 dígitos saem neste tamanho. */
+export const ETIQUETA_SKU_FONTE_PADRAO_MM = 10;
+export const ETIQUETA_SKU_FONTE_MIN_MM = 4;
+export const ETIQUETA_SKU_FONTE_LIMITE_MM = 15;
+export const ETIQUETA_SKU_FONTE_PASSO_MM = 0.5;
+
+const CHAVE_FONTE_SKU = "kropfeet:etiqueta-fonte-sku-mm";
+
+export function normalizarFonteSkuMm(valor: number): number {
+  if (!Number.isFinite(valor)) return ETIQUETA_SKU_FONTE_PADRAO_MM;
+  const limitado = Math.min(
+    Math.max(valor, ETIQUETA_SKU_FONTE_MIN_MM),
+    ETIQUETA_SKU_FONTE_LIMITE_MM,
+  );
+  return Math.round(limitado / ETIQUETA_SKU_FONTE_PASSO_MM) * ETIQUETA_SKU_FONTE_PASSO_MM;
+}
+
+export function lerFonteSkuPreferidaMm(): number {
+  if (typeof window === "undefined") return ETIQUETA_SKU_FONTE_PADRAO_MM;
+  const bruto = window.localStorage.getItem(CHAVE_FONTE_SKU);
+  return bruto === null ? ETIQUETA_SKU_FONTE_PADRAO_MM : normalizarFonteSkuMm(Number(bruto));
+}
+
+export function salvarFonteSkuPreferidaMm(valor: number): void {
+  window.localStorage.setItem(CHAVE_FONTE_SKU, String(normalizarFonteSkuMm(valor)));
+}
+
+export function mmParaPt(mm: number): number {
+  return Math.round((mm * 72) / 25.4);
+}
 
 const estilosColunaEtiqueta = `
     .coluna {
@@ -33,8 +61,14 @@ const estilosColunaEtiqueta = `
       max-height: ${ETIQUETA_BARCODE_ALTURA_MM}mm;
     }`;
 
-/** Maior fonte do SKU (em mm) que cabe na coluna esquerda; até 2 linhas se for longo. */
-export function calcularTamanhoFonteSkuMm(sku: string): number {
+/**
+ * Maior fonte do SKU (em mm) que cabe na coluna esquerda, sem passar de `tetoMm`;
+ * até 2 linhas se for longo.
+ */
+export function calcularTamanhoFonteSkuMm(
+  sku: string,
+  tetoMm: number = ETIQUETA_SKU_FONTE_PADRAO_MM,
+): number {
   const texto = sku.trim();
   const n = Math.max(texto.length, 1);
   // Largura média do caractere em Arial bold: dígitos ~0,56em; letras chegam a ~0,72em.
@@ -49,7 +83,7 @@ export function calcularTamanhoFonteSkuMm(sku: string): number {
     const porLinha = Math.ceil(n / 2);
     fonte = Math.min(larguraUtil / (porLinha * larguraCaractere), alturaUtil / (2 * 1.1));
   }
-  return Math.round(Math.min(fonte, ETIQUETA_SKU_FONTE_MAX_MM) * 10) / 10;
+  return Math.round(Math.min(fonte, tetoMm) * 10) / 10;
 }
 
 export function gerarBarcodeSvg(sku: string): string {
@@ -64,13 +98,13 @@ export function gerarBarcodeSvg(sku: string): string {
   return new XMLSerializer().serializeToString(svg);
 }
 
-function montarHtmlEtiqueta(sku: string, barcodeSvg: string): string {
+function montarHtmlEtiqueta(sku: string, barcodeSvg: string, fonteTetoMm: number): string {
   const skuEscapado = sku
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-  const fonteSku = `${calcularTamanhoFonteSkuMm(sku)}mm`;
+  const fonteSku = `${calcularTamanhoFonteSkuMm(sku, fonteTetoMm)}mm`;
 
   return `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -121,9 +155,12 @@ function montarHtmlEtiqueta(sku: string, barcodeSvg: string): string {
 </html>`;
 }
 
-export function imprimirEtiquetaItem(sku: string): void {
+export function imprimirEtiquetaItem(
+  sku: string,
+  fonteTetoMm: number = ETIQUETA_SKU_FONTE_PADRAO_MM,
+): void {
   const barcodeSvg = gerarBarcodeSvg(sku);
-  const html = montarHtmlEtiqueta(sku, barcodeSvg);
+  const html = montarHtmlEtiqueta(sku, barcodeSvg, fonteTetoMm);
 
   const iframe = document.createElement("iframe");
   iframe.setAttribute("title", "Impressão de etiqueta");
